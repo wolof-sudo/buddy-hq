@@ -1,6 +1,8 @@
 'use strict';
 
 // Alle Dienste mit Anleitung: welcher Key, wo erstellen, welche Rechte.
+// connectUrl: Seite, auf der man den Token erstellt («Verbinden» öffnet sie).
+// reads: was HQ mit dem Token liest – steht auf der Connectors-Seite.
 
 const stripe = require('./stripe');
 const openai = require('./openai');
@@ -9,9 +11,12 @@ const supabase = require('./supabase');
 const railway = require('./railway');
 const resend = require('./resend');
 const { domain } = require('./domain');
+const { netlify } = require('./netlify');
 
 const KEY_HELP = {
   stripe: {
+    connectUrl: 'https://dashboard.stripe.com/apikeys',
+    reads: 'Umsatz, Gebühren und Auszahlungen',
     label: 'Stripe Restricted Key (rk_live_…)',
     steps: [
       'Öffne https://dashboard.stripe.com/apikeys',
@@ -22,6 +27,8 @@ const KEY_HELP = {
     ],
   },
   openai: {
+    connectUrl: 'https://platform.openai.com/settings/organization/admin-keys',
+    reads: 'Kosten der API-Nutzung',
     label: 'OpenAI Admin Key (sk-admin-…)',
     steps: [
       'Öffne https://platform.openai.com/settings/organization/admin-keys (nur als Organization Owner sichtbar).',
@@ -31,6 +38,8 @@ const KEY_HELP = {
     ],
   },
   github: {
+    connectUrl: 'https://github.com/settings/personal-access-tokens/new',
+    reads: 'Actions-Läufe, Commits und Actions-Kosten',
     label: 'GitHub Fine-grained Token (github_pat_…)',
     steps: [
       'Öffne https://github.com/settings/personal-access-tokens/new',
@@ -42,6 +51,8 @@ const KEY_HELP = {
     ],
   },
   supabase: {
+    connectUrl: 'https://supabase.com/dashboard/account/tokens',
+    reads: 'Projektzustand, Nutzerzahl und Datenbankgrösse',
     label: 'Supabase Access Token (sbp_…)',
     steps: [
       'Öffne https://supabase.com/dashboard/account/tokens',
@@ -53,6 +64,8 @@ const KEY_HELP = {
     ],
   },
   railway: {
+    connectUrl: 'https://railway.com/account/tokens',
+    reads: 'Deploys und Zustand des Backends',
     label: 'Railway Workspace-Token',
     steps: [
       'Öffne https://railway.com/account/tokens',
@@ -62,7 +75,21 @@ const KEY_HELP = {
       'Die Projekt-ID deines Buddy-Backends («motivated-spontaneity») ist schon eingetragen.',
     ],
   },
+  netlify: {
+    connectUrl: 'https://app.netlify.com/user/applications#personal-access-tokens',
+    reads: 'Sites und den Zustand des letzten Deploys',
+    label: 'Netlify Personal Access Token (nfp_…)',
+    steps: [
+      'Öffne https://app.netlify.com/user/applications#personal-access-tokens',
+      'Klick auf «New access token», Beschreibung: HQ.',
+      'Ablauf: 90 Tage oder länger.',
+      'Hinweis: Netlify kennt keine Nur-Lese-Tokens. Der Token hat Zugriff auf dein ganzes Konto. HQ liest nur.',
+      'Kopiere den Token (beginnt mit nfp_) und füge ihn hier ein.',
+    ],
+  },
   resend: {
+    connectUrl: 'https://resend.com/api-keys',
+    reads: 'Versendete Mails und ihre Zustellung',
     label: 'Resend API Key (re_…), Full access',
     steps: [
       'Öffne https://resend.com/api-keys',
@@ -73,13 +100,14 @@ const KEY_HELP = {
   },
 };
 
-const SERVICES = [stripe, supabase, railway, openai, github, resend, domain];
+const SERVICES = [stripe, supabase, railway, netlify, openai, github, resend, domain];
 
 // Erlaubte Ziele für «Im Dashboard öffnen».
 const DASHBOARD_HOSTS = [
   'dashboard.stripe.com',
   'supabase.com',
   'railway.com',
+  'app.netlify.com',
   'platform.openai.com',
   'github.com',
   'resend.com',

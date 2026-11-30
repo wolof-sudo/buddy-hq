@@ -60,7 +60,8 @@ async function main() {
   const browser = await chromium.launch({ executablePath: chromePath, headless: true });
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1 });
   const errors = [];
-  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  // Playwright injiziert eigene Styles (Locator, Screenshot); die blockiert die CSP korrekt.
+  page.on('console', (m) => m.type() === 'error' && !m.text().startsWith('Applying inline style violates') && errors.push(m.text()));
   page.on('pageerror', (e) => errors.push(e.message));
 
   await page.exposeFunction('__hqCall', async (channel, args) => {
@@ -110,21 +111,28 @@ async function main() {
   await page.click('button[type=submit]');
   await page.waitForSelector('body[data-screen="app"]');
 
-  // Keys über die Oberfläche eintragen (wie Wolf es tun würde)
+  // Railway-Projekt-ID zuerst, damit der Verbindungstest danach klappt
   await page.click('nav >> text=Einstellungen');
-  await page.waitForSelector('.key-row');
-  const keyIds = ['stripe', 'openai', 'github', 'supabase', 'railway', 'resend'];
-  const keyValues = { ...FAKE_KEYS, github: 'github_' + 'pat_' + 'G'.repeat(60) + 'mnop', supabase: 'sbp_' + 's'.repeat(36) + 'qrst', railway: 'tok-' + crypto.randomBytes(16).toString('hex') };
-  for (let i = 0; i < keyIds.length; i++) {
-    const row = page.locator('.key-row').nth(i);
-    await row.locator('input[type=password]').fill(keyValues[keyIds[i]]);
-    await row.locator('button', { hasText: 'Speichern' }).click();
-    await page.waitForTimeout(300);
-  }
   await page.fill('#cfg-railwayProjectId', 'proj-1');
   await page.click('form >> button:has-text("Speichern")');
   await page.waitForTimeout(300);
   await shot('09-einstellungen');
+
+  // Dienste über die Connectors-Seite verbinden (wie Wolf es tun würde)
+  await page.click('nav >> text=Connectors');
+  await page.waitForSelector('.connector');
+  await shot('15-connectors-leer');
+  const keyIds = ['stripe', 'openai', 'github', 'supabase', 'railway', 'netlify', 'resend'];
+  const keyValues = { ...FAKE_KEYS, github: 'github_' + 'pat_' + 'G'.repeat(60) + 'mnop', supabase: 'sbp_' + 's'.repeat(36) + 'qrst', railway: 'tok-' + crypto.randomBytes(16).toString('hex'), netlify: 'nfp_' + 'N'.repeat(36) + 'uvwx' };
+  for (const id of keyIds) {
+    await page.locator('.connector', { has: page.locator('strong', { hasText: new RegExp('^' + ({ openai: 'OpenAI' }[id] || id) + '$', 'i') }) }).locator('button', { hasText: 'Verbinden' }).click();
+    if (id === 'stripe') await shot('16-connector-verbinden');
+    await page.fill(`#tok-${id}`, keyValues[id]);
+    await page.locator(`#tok-${id}`).press('Enter');
+    await page.waitForSelector(`#tok-${id}`, { state: 'detached', timeout: 5000 });
+  }
+  await page.waitForTimeout(500);
+  await shot('17-connectors-verbunden');
 
   // Fixkosten: Claude Pro über die Claude-Seite
   await page.click('nav >> text=Claude');
@@ -148,6 +156,7 @@ async function main() {
     ['Stripe', '03-stripe'],
     ['Supabase', '04-supabase'],
     ['Railway', '05-railway'],
+    ['Netlify', '06-netlify'],
     ['OpenAI', '07-openai'],
     ['GitHub', '08-github'],
     ['Resend', '10-resend'],
