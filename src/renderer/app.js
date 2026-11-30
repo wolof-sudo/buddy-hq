@@ -1,6 +1,6 @@
 'use strict';
 
-// Buddy HQ – Oberfläche. Kein Netz, kein Node. Alles läuft über window.hq (preload).
+// HQ – Oberfläche. Kein Netz, kein Node. Alles läuft über window.hq (preload).
 // DOM wird nur mit createElement/textContent gebaut, nie mit innerHTML aus Daten.
 
 (() => {
@@ -100,6 +100,7 @@
     config: null,
     keys: null,
     keyResults: {},
+    connecting: null,
   };
 
   let refreshTimer = null;
@@ -191,7 +192,7 @@
         h(
           'div',
           { class: 'gate-inner' },
-          h('h1', {}, 'Buddy HQ'),
+          h('h1', {}, 'HQ'),
           h('p', { class: 'lede' }, 'Leg Benutzername und Passwort fest. Damit werden auch deine Keys verschlüsselt. Ohne Passwort lassen sie sich nicht wiederherstellen.'),
           form,
         ),
@@ -255,7 +256,7 @@
         'Passwort vergessen – alle Keys löschen und neu einrichten',
       ),
     );
-    screen('login', h('div', { class: 'gate' }, h('div', { class: 'gate-inner' }, h('h1', {}, 'Buddy HQ'), h('p', { class: 'lede' }, 'Melde dich an.'), form, forgot)));
+    screen('login', h('div', { class: 'gate' }, h('div', { class: 'gate-inner' }, h('h1', {}, 'HQ'), h('p', { class: 'lede' }, 'Melde dich an.'), form, forgot)));
     user.focus();
   }
 
@@ -299,6 +300,7 @@
     { id: 'stripe', name: 'Stripe' },
     { id: 'supabase', name: 'Supabase' },
     { id: 'railway', name: 'Railway' },
+    { id: 'netlify', name: 'Netlify' },
     { id: 'openai', name: 'OpenAI' },
     { id: 'claude', name: 'Claude' },
     { id: 'github', name: 'GitHub' },
@@ -358,7 +360,7 @@
     return h(
       'nav',
       { class: 'side', 'aria-label': 'Dienste' },
-      h('div', { class: 'brand' }, 'Buddy HQ'),
+      h('div', { class: 'brand' }, 'HQ'),
       h(
         'ul',
         { class: 'nav' },
@@ -372,6 +374,7 @@
       h(
         'ul',
         { class: 'nav bottom' },
+        navButton('connectors', 'Connectors', null),
         navButton('settings', 'Einstellungen', null),
         h(
           'li',
@@ -406,6 +409,7 @@
     const v = state.view;
     if (v === 'overview') return overviewPage();
     if (v === 'settings') return settingsPage();
+    if (v === 'connectors') return connectorsPage();
     if (v === 'add') return manualFormPage(null);
     if (v.startsWith('manual:')) return manualDetailPage(v.slice(7));
     return detailPage(v);
@@ -588,7 +592,7 @@
 
   function costsTable(costs) {
     if (!costs.length) {
-      return h('p', { class: 'muted' }, 'Noch keine Kosten eingerichtet. Trag Keys in den Einstellungen ein oder füge Fixkosten mit «+ Dienst» hinzu.');
+      return h('p', { class: 'muted' }, 'Noch keine Kosten eingerichtet. Verbinde Dienste unter «Connectors» oder füge Fixkosten mit «+ Dienst» hinzu.');
     }
     return h(
       'table',
@@ -676,18 +680,18 @@
     return h(
       'div',
       {},
-      h('p', {}, 'Für diesen Dienst ist noch kein Key eingetragen.'),
+      h('p', {}, 'Dieser Dienst ist noch nicht verbunden.'),
       h(
         'button',
         {
           class: 'btn primary',
           type: 'button',
           onclick: () => {
-            state.view = 'settings';
+            state.view = 'connectors';
             render();
           },
         },
-        'Zu den Einstellungen',
+        'Zu den Connectors',
       ),
     );
   }
@@ -758,6 +762,42 @@
               ),
             )
           : null,
+      ];
+    },
+
+    netlify(det) {
+      const sites = det.sites || [];
+      const failing = sites.filter((x) => x.state === 'error');
+      return [
+        failing.length
+          ? h(
+              'div',
+              { class: 'notice' },
+              h('strong', {}, failing.length === 1 ? 'Ein Deploy ist fehlgeschlagen.' : `${failing.length} Deploys sind fehlgeschlagen.`),
+              h('ul', {}, failing.map((x) => h('li', {}, `${x.name}: ${x.label}`))),
+            )
+          : null,
+        sites.length
+          ? h(
+              'table',
+              {},
+              h('thead', {}, h('tr', {}, h('th', {}, 'Site'), h('th', {}, 'Letzter Deploy'), h('th', { class: 'r' }, 'Zeitpunkt'))),
+              h(
+                'tbody',
+                {},
+                sites.map((x) =>
+                  h(
+                    'tr',
+                    {},
+                    h('td', {}, x.domain || x.name, x.domain ? h('div', { class: 'faint' }, x.name) : null),
+                    h('td', { class: `deploy ${x.state}` }, x.label),
+                    h('td', { class: 'r num' }, x.at ? dateTimeFmt.format(new Date(x.at)) : '–'),
+                  ),
+                ),
+              ),
+            )
+          : h('p', { class: 'muted' }, 'Keine Sites in diesem Konto.'),
+        det.truncated ? h('p', { class: 'faint' }, 'Nur die 50 zuletzt geänderten Sites werden angezeigt.') : null,
       ];
     },
 
@@ -1138,6 +1178,24 @@
   }
 
   function settingsPage() {
+    const cfg = state.config;
+    return h(
+      'div',
+      { class: 'page' },
+      pageHead('Einstellungen', 'Dienste verbindest du unter «Connectors».'),
+      h('section', { class: 'first' }, h('h2', {}, 'Kostenquellen'), costSourceToggles(cfg)),
+      h('section', {}, h('h2', {}, 'Projekte und Adressen'), idsForm(cfg)),
+      h('section', {}, h('h2', {}, 'Darstellung'), themeSwitch(cfg)),
+      h('section', {}, h('h2', {}, 'Zugang'), accessBlock()),
+    );
+  }
+
+  // ---------- Connectors ----------
+  // Wie Connectors in Claude: pro Dienst eine Zeile mit Status. «Verbinden» öffnet die Seite des
+  // Dienstes, auf der man einen Token erstellt; der Token wird eingefügt, sofort getestet und
+  // verschlüsselt gespeichert. Der Renderer sieht danach nur noch die letzten vier Zeichen.
+
+  function connectorsPage() {
     if (!state.keys) {
       hq.keys
         .overview()
@@ -1146,85 +1204,197 @@
           render();
         })
         .catch((e) => toast(cleanError(e)));
-      return h('div', { class: 'page' }, pageHead('Einstellungen', null), h('p', { class: 'muted' }, 'Lädt …'));
+      return h('div', { class: 'page' }, pageHead('Connectors', null), h('p', { class: 'muted' }, 'Lädt …'));
     }
-    const cfg = state.config;
+    const connected = state.keys.filter((k) => k.masked).length;
     return h(
       'div',
       { class: 'page' },
-      pageHead('Einstellungen', 'Keys werden verschlüsselt gespeichert und nie angezeigt, nur ihre letzten vier Zeichen.'),
-      h('section', { class: 'first' }, h('h2', {}, 'Keys'), state.keys.map(keyRow)),
-      h('section', {}, h('h2', {}, 'Kostenquellen'), costSourceToggles(cfg)),
-      h('section', {}, h('h2', {}, 'Projekte und Adressen'), idsForm(cfg)),
-      h('section', {}, h('h2', {}, 'Darstellung'), themeSwitch(cfg)),
-      h('section', {}, h('h2', {}, 'Zugang'), accessBlock()),
+      pageHead('Connectors', `${connected} von ${state.keys.length} verbunden. HQ liest nur und speichert Tokens verschlüsselt auf diesem Gerät.`),
+      h('ul', { class: 'connectors' }, state.keys.map(connectorRow)),
     );
   }
 
-  function keyRow(k) {
-    const input = h('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: k.masked ? `gespeichert ${k.masked} – neuen Key einfügen zum Ersetzen` : 'Key einfügen', 'aria-label': `${k.label} einfügen` });
-    const result = h('div', { class: 'result' }, state.keyResults[k.id] || '');
-    const save = h(
+  function hostOf(url) {
+    try {
+      return new URL(url).hostname.replace(/^www\./, '');
+    } catch {
+      return url;
+    }
+  }
+
+  function connectorRow(k) {
+    const meta = SIDEBAR.find((m) => m.id === k.id);
+    const name = meta ? meta.name : k.id;
+    const x = svc(k.id);
+    const isOn = Boolean(k.masked);
+    const open = state.connecting === k.id;
+    const result = state.keyResults[k.id];
+
+    let status;
+    let dot;
+    if (!isOn) {
+      status = 'Nicht verbunden';
+      dot = 'dot none';
+    } else if (x && x.status === 'error') {
+      status = `Fehler: ${x.error}`;
+      dot = 'dot bad';
+    } else {
+      status = `Verbunden, Token ${k.masked}`;
+      dot = 'dot';
+    }
+
+    const startConnect = () => {
+      state.connecting = k.id;
+      render();
+      const input = document.getElementById(`tok-${k.id}`);
+      if (input) input.focus();
+    };
+
+    const actions = open
+      ? null
+      : isOn
+        ? [
+            h(
+              'button',
+              {
+                class: 'btn',
+                type: 'button',
+                onclick: async (e) => {
+                  const b = e.currentTarget;
+                  b.disabled = true;
+                  b.textContent = 'Teste …';
+                  const r = await hq.keys.test(k.id).catch((err) => ({ ok: false, message: cleanError(err) }));
+                  state.keyResults[k.id] = { ok: r.ok, text: r.message };
+                  render();
+                },
+              },
+              'Testen',
+            ),
+            h('button', { class: 'btn', type: 'button', onclick: startConnect }, 'Neuer Token'),
+            h(
+              'button',
+              {
+                class: 'btn danger',
+                type: 'button',
+                onclick: async () => {
+                  if (!window.confirm(`${name} trennen? Der gespeicherte Token wird gelöscht.`)) return;
+                  state.keys = await hq.keys.remove(k.id);
+                  delete state.keyResults[k.id];
+                  render();
+                  load({ quiet: true });
+                },
+              },
+              'Trennen',
+            ),
+          ]
+        : h('button', { class: 'btn primary', type: 'button', onclick: startConnect }, 'Verbinden');
+
+    return h(
+      'li',
+      { class: open ? 'connector open' : 'connector' },
+      h(
+        'div',
+        { class: 'connector-head' },
+        h('span', { class: dot, 'aria-hidden': 'true' }),
+        h('div', { class: 'connector-main' }, h('strong', {}, name), h('span', { class: 'muted' }, k.reads || '')),
+        h('span', { class: isOn ? 'connector-status' : 'connector-status faint' }, status),
+        h('div', { class: 'row' }, actions),
+      ),
+      result && !open ? h('div', { class: result.ok ? 'result' : 'result bad' }, result.text) : null,
+      open ? connectPanel(k, name) : null,
+    );
+  }
+
+  function connectPanel(k, name) {
+    const input = h('input', {
+      id: `tok-${k.id}`,
+      type: 'password',
+      autocomplete: 'off',
+      spellcheck: 'false',
+      placeholder: k.label,
+      'aria-label': `${k.label} einfügen`,
+    });
+    const result = h('div', { class: 'result', role: 'status' }, '');
+    const connect = h(
       'button',
       {
         class: 'btn primary',
-        type: 'button',
-        onclick: async () => {
-          if (!input.value.trim()) return;
+        type: 'submit',
+      },
+      'Verbinden',
+    );
+    const form = h(
+      'form',
+      {
+        class: 'entry',
+        onsubmit: async (e) => {
+          e.preventDefault();
+          const value = input.value.trim();
+          if (!value) {
+            result.textContent = 'Füge zuerst den Token ein.';
+            result.className = 'result bad';
+            return;
+          }
+          connect.disabled = true;
+          connect.textContent = 'Verbinde …';
           try {
-            state.keys = await hq.keys.set(k.id, input.value);
+            state.keys = await hq.keys.set(k.id, value);
             input.value = '';
             const r = await hq.keys.test(k.id);
-            state.keyResults[k.id] = r.message;
+            state.keyResults[k.id] = { ok: r.ok, text: r.ok ? r.message : `Gespeichert, aber der Test schlug fehl: ${r.message}` };
+            if (r.ok) state.connecting = null;
             render();
             load({ quiet: true });
-          } catch (e) {
+          } catch (err) {
             input.value = '';
-            result.textContent = cleanError(e);
+            result.textContent = cleanError(err);
+            result.className = 'result bad';
+            connect.disabled = false;
+            connect.textContent = 'Verbinden';
           }
         },
       },
-      'Speichern',
-    );
-    const test = h(
-      'button',
-      {
-        class: 'btn',
-        type: 'button',
-        disabled: !k.masked,
-        onclick: async () => {
-          result.textContent = 'Teste …';
-          const r = await hq.keys.test(k.id).catch((e) => ({ ok: false, message: cleanError(e) }));
-          state.keyResults[k.id] = r.message;
-          result.textContent = r.message;
-          result.className = r.ok ? 'result' : 'result bad';
+      input,
+      connect,
+      h(
+        'button',
+        {
+          class: 'btn',
+          type: 'button',
+          onclick: () => {
+            state.connecting = null;
+            render();
+          },
         },
-      },
-      'Verbindung testen',
+        'Abbrechen',
+      ),
     );
-    const remove = h(
-      'button',
-      {
-        class: 'btn danger',
-        type: 'button',
-        disabled: !k.masked,
-        onclick: async () => {
-          if (!window.confirm(`${k.label} löschen?`)) return;
-          state.keys = await hq.keys.remove(k.id);
-          delete state.keyResults[k.id];
-          render();
-          load({ quiet: true });
-        },
-      },
-      'Löschen',
-    );
+    const prior = state.keyResults[k.id];
     return h(
-      'div',
-      { class: 'key-row' },
-      h('div', { class: 'head' }, h('strong', {}, k.label), h('span', { class: 'faint num' }, k.masked ? `gespeichert ${k.masked}` : 'nicht gesetzt')),
-      h('div', { class: 'entry' }, input, save, test, remove),
-      result,
-      h('details', {}, h('summary', {}, 'So erstellst du diesen Key'), h('ol', {}, k.steps.map((st) => h('li', {}, linkify(st))))),
+      'ol',
+      { class: 'connect-steps' },
+      h(
+        'li',
+        {},
+        h('strong', {}, `Bei ${name} einen Token erstellen`),
+        h('p', { class: 'muted' }, `Öffnet ${hostOf(k.connectUrl)} im Browser. Dort meldest du dich an und erstellst einen Token für HQ.`),
+        h(
+          'div',
+          { class: 'row' },
+          h(
+            'button',
+            {
+              class: 'btn',
+              type: 'button',
+              onclick: () => hq.open(k.connectUrl).catch((e) => toast(cleanError(e))),
+            },
+            `${hostOf(k.connectUrl)} öffnen`,
+          ),
+        ),
+        h('details', {}, h('summary', {}, 'Welche Rechte der Token braucht'), h('ol', {}, k.steps.map((st) => h('li', {}, linkify(st))))),
+      ),
+      h('li', {}, h('strong', {}, 'Token einfügen'), h('p', { class: 'muted' }, 'HQ testet die Verbindung sofort.'), form, prior && !prior.ok ? h('div', { class: 'result bad' }, prior.text) : result),
     );
   }
 
@@ -1328,7 +1498,7 @@
         err,
         h('button', { class: 'btn', type: 'submit' }, 'Passwort ändern'),
       ),
-      h('p', { class: 'faint' }, 'Buddy HQ sperrt sich nach 15 Minuten ohne Eingabe und wenn du Windows sperrst.'),
+      h('p', { class: 'faint' }, 'HQ sperrt sich nach 15 Minuten ohne Eingabe und wenn du Windows sperrst.'),
     );
   }
 
@@ -1341,7 +1511,7 @@
       if (!st.setUp) showSetup();
       else showLogin(st.waitMs > 0 ? 'Zu viele Fehlversuche. Bitte kurz warten.' : '');
     } catch (e) {
-      screen('error', h('div', { class: 'gate' }, h('div', { class: 'gate-inner' }, h('h1', {}, 'Buddy HQ'), h('p', {}, `Start fehlgeschlagen: ${cleanError(e)}`))));
+      screen('error', h('div', { class: 'gate' }, h('div', { class: 'gate-inner' }, h('h1', {}, 'HQ'), h('p', {}, `Start fehlgeschlagen: ${cleanError(e)}`))));
     }
   }
 

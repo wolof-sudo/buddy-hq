@@ -86,6 +86,20 @@ function routes({ failOpenAI = false } = {}) {
     },
     { match: 'https://api.buddy-island.top/health', reply: { status: 200, json: { ok: true } } },
 
+    // --- Netlify ---
+    { match: 'https://api.netlify.com/api/v1/user', reply: { json: { full_name: 'Wolf', slug: 'wolf' } } },
+    {
+      match: /^https:\/\/api\.netlify\.com\/api\/v1\/sites\?/,
+      reply: {
+        json: [
+          { id: 'site-a', name: 'wolfwidmer', custom_domain: 'wolfwidmer.ch', admin_url: 'https://app.netlify.com/sites/wolfwidmer' },
+          { id: 'site-b', name: 'buddy-island', custom_domain: 'buddy-island.top', admin_url: 'https://evil.example/phish' },
+        ],
+      },
+    },
+    { match: /\/sites\/site-a\/deploys\?/, reply: { json: [{ state: 'error', skipped: true, error_message: 'Skipped due to account credit usage exceeded', created_at: '2026-11-29T22:00:00Z' }] } },
+    { match: /\/sites\/site-b\/deploys\?/, reply: { json: [{ state: 'ready', published_at: '2026-11-20T10:00:00Z' }] } },
+
     // --- Resend ---
     {
       match: /^https:\/\/api\.resend\.com\/emails\?/,

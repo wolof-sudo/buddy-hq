@@ -16,6 +16,7 @@ const github = require('../src/main/services/github');
 const supabase = require('../src/main/services/supabase');
 const railway = require('../src/main/services/railway');
 const resend = require('../src/main/services/resend');
+const { netlify, deployState } = require('../src/main/services/netlify');
 const { domain, findRdapBase } = require('../src/main/services/domain');
 const { SERVICES } = require('../src/main/services/registry');
 const { Hub } = require('../src/main/hub');
@@ -28,7 +29,8 @@ const { createLogger } = require('../src/main/security/redact');
 const GH_KEY = 'github_' + 'pat_' + 'G'.repeat(60) + 'mnop';
 const SB_KEY = 'sbp_' + 's'.repeat(36) + 'qrst';
 const RW_KEY = '1b2c3d4e-' + 'aaaa-bbbb-cccc-' + 'ddddeeee9999';
-const KEYS = { ...FAKE_KEYS, github: GH_KEY, supabase: SB_KEY, railway: RW_KEY };
+const NF_KEY = 'nfp_' + 'N'.repeat(36) + 'uvwx';
+const KEYS = { ...FAKE_KEYS, github: GH_KEY, supabase: SB_KEY, railway: RW_KEY, netlify: NF_KEY };
 
 const period = getPeriod('month', NOW);
 const config = { ...DEFAULTS, railwayProjectId: 'proj-1' };
@@ -164,6 +166,40 @@ test('Railway: Projekt, letzte Deploys, Health-Check; ohne Key nur Health', asyn
   assert.ok(!f2.calls.some((c) => c.url.includes('backboard')));
 });
 
+test('Netlify: Sites mit letztem Deploy, Netlifys Fehlermeldung, nur Netlify-Links', async () => {
+  const f = mockFetch(routes());
+  const r = await netlify.load(ctx(f), period);
+  assert.equal(r.detail.sites.length, 2);
+  const [a, b] = r.detail.sites;
+  assert.equal(a.state, 'error');
+  assert.match(a.label, /credit usage exceeded/);
+  assert.equal(a.adminUrl, 'https://app.netlify.com/sites/wolfwidmer');
+  assert.equal(b.state, 'ok');
+  assert.equal(b.adminUrl, null); // fremder Host wird verworfen
+  assert.equal(r.detail.failing, 1);
+  assert.equal(r.detail.truncated, false);
+  assert.match(await netlify.test(ctx(f)), /Wolf/);
+});
+
+test('Netlify: Deploy-Zustände', () => {
+  assert.equal(deployState(null).state, 'none');
+  assert.equal(deployState({ state: 'building' }).state, 'busy');
+  assert.equal(deployState({ state: 'ready' }).state, 'ok');
+  assert.equal(deployState({ state: 'error' }).label, 'Deploy fehlgeschlagen');
+  assert.equal(deployState({ state: 'weird' }).state, 'unknown');
+});
+
+test('Connectors: jeder Dienst hat Verbinden-Link auf eigenem Dashboard und Leserechte', () => {
+  const { KEY_HELP, DASHBOARD_HOSTS } = require('../src/main/services/registry');
+  for (const [id, h] of Object.entries(KEY_HELP)) {
+    if (!h.connectUrl) continue;
+    const u = new URL(h.connectUrl);
+    assert.equal(u.protocol, 'https:', id);
+    assert.ok(DASHBOARD_HOSTS.includes(u.hostname), `${id}: ${u.hostname} fehlt in DASHBOARD_HOSTS`);
+    assert.ok(typeof h.reads === 'string' && h.reads.length > 0, `${id}: reads fehlt`);
+  }
+});
+
 test('Railway: GraphQL-Fehler wird gemeldet', async () => {
   const f = mockFetch([{ method: 'POST', match: 'https://backboard.railway.com/', reply: { json: { errors: [{ message: 'Not Authorized' }] } } }, ...routes()]);
   await assert.rejects(railway.test(ctx(f)), /Not Authorized/);
@@ -190,7 +226,7 @@ test('Domain: Ablaufdatum über RDAP, ohne Key', async () => {
 
 test('Ohne Key: klare Meldung statt Absturz', async () => {
   const f = mockFetch(routes());
-  for (const svc of [stripe, openai, github, supabase, resend]) {
+  for (const svc of [stripe, openai, github, supabase, resend, netlify]) {
     await assert.rejects(svc.load(ctx(f, {}), period), /Kein Key eingetragen/);
   }
   assert.equal(f.calls.length, 0);
@@ -276,7 +312,7 @@ test('Hub: Renderer-Paket und Logs enthalten keinen einzigen Key', async () => {
 test('Hub: Verbindung testen pro Dienst', async () => {
   const { hub } = makeHub();
   const results = {};
-  for (const id of ['stripe', 'openai', 'github', 'supabase', 'railway', 'resend', 'domain']) {
+  for (const id of ['stripe', 'openai', 'github', 'supabase', 'railway', 'netlify', 'resend', 'domain']) {
     results[id] = await hub.testConnection(id);
   }
   for (const [id, r] of Object.entries(results)) assert.equal(r.ok, true, `${id}: ${r.message}`);
